@@ -1,0 +1,18 @@
+{
+  "_provenance": "Curated from the coconatfly crosswalk and public annotation schemas. Families: 'flywire' (FAFB/FlyWire CAVE annotation vocabulary), 'neuprint' (hemibrain/MANC/optic-lobe neuPrint vocabulary), 'fanc_banc' (FANC/BANC CAVE vocabulary). Extend only with verified pairs; compare_datasets reports every mapping it applies.",
+  "fields": {
+    "super_class": {"flywire": "super_class", "neuprint": "class", "fanc_banc": "class"},
+    "cell_class": {"flywire": "cell_class", "neuprint": "class", "fanc_banc": "class"},
+    "cell_type": {"flywire": "cell_type", "neuprint": "type", "fanc_banc": "cell_type"},
+    "side": {"flywire": "side", "neuprint": "somaSide", "fanc_banc": "side"},
+    "top_nt": {"flywire": "top_nt", "neuprint": "predictedNt", "fanc_banc": "top_nt"}
+  },
+  "values": {
+    "super_class": {
+      "descending": {"neuprint": "descending neuron", "fanc_banc": "descending"},
+      "ascending": {"neuprint": "ascending neuron", "fanc_banc": "ascending"},
+      "sensory": {"neuprint": "sensory neuron", "fanc_banc": "sensory"},
+      "motor": {"neuprint": "motor neuron", "fanc_banc": "motor"}
+    }
+  }
+}

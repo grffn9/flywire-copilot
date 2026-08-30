@@ -1,0 +1,33 @@
+# Python bytecode and build products
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Tool caches
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Server-side artifacts. The annotation and connections caches are rebuilt by
+# `cave-mcp-check` and `cave-mcp-connections`
+*.parquet
+*.parquet.partial
+cave_export_*.csv
+cave-mcp-exports/
+
+# Editor / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
