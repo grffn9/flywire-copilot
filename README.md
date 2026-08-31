@@ -62,7 +62,7 @@ Open your terminal or command prompt and run the following commands to download 
 
 **Windows (PowerShell):**
 ```bash
-git clone https://github.com/PrincetonUniversity/flywire-cave-mcp.git
+git clone https://github.com/grffn9/flywire-copilot.git
 cd flywire-cave-mcp
 python -m venv .venv
 .venv\Scripts\Activate.ps1
@@ -71,7 +71,7 @@ pip install -e .
 
 **macOS / Linux:**
 ```bash
-git clone https://github.com/PrincetonUniversity/flywire-cave-mcp.git
+git clone https://github.com/grffn9/flywire-copilot.git
 cd flywire-cave-mcp
 python3 -m venv .venv
 source .venv/bin/activate
