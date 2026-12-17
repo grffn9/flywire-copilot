@@ -5,8 +5,9 @@ build-backend = "hatchling.build"
 [project]
 name = "flywire-cave-mcp"
 version = "0.1.0"
-description = "CAVEclient MCP server - Princeton FlyWire group. Read-only connectome tools over CAVE."
+description = "Read-only MCP server that lets AI assistants answer questions about the Drosophila connectome through CAVE."
 readme = "README.md"
+authors = [{ name = "Griffin Munhall" }]
 license = { file = "LICENSE" }
 requires-python = ">=3.11"
 classifiers = [

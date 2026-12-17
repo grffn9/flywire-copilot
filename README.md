@@ -10,6 +10,8 @@ FlyWire's FAFB and BANC data through [CAVE](https://github.com/CAVEconnectome/CA
 every answer says which data versions, filters and data source it came from, so results can be
 cited and checked.
 
+Built by Griffin Munhall during a summer 2026 internship with the Princeton FlyWire group.
+
 ## What you can ask
 
 - "What are the main inputs to all Mi1 neurons?" (population partner roll-up)
@@ -41,6 +43,60 @@ identifier and version questions only.
   cost first, and multi-hop traversal is capped (2 hops by default, 4 at most).
 - **Safe IDs.** 18-digit root IDs travel as decimal strings, since JSON numbers would silently
   round them.
+
+## Example
+
+Two real responses from the server, recorded on 20 August 2026 against live CAVE (FlyWire's
+public FAFB release, materialization 783). Long ID lists and the annotation file URL are trimmed.
+
+**"Find the giant fiber neurons (DNp01)."** The assistant calls
+`find_neurons {"dataset": "fafb", "type": "DNp01"}`:
+
+```json
+{
+  "status": "ok",
+  "dataset": "flywire_fafb_public",
+  "result": {
+    "root_ids": ["720575940632499757", "720575940622838154"],
+    "total_matched": 2,
+    "returned": 2,
+    "matched_facets": { "type": { "cell_type": 2 } },
+    "annotation_coverage_gaps_in_selection": { "cell_class": 2, "cell_sub_class": 2, "status": 2 }
+  },
+  "versions": {
+    "materialization_version": 783,
+    "materialization_timestamp": "2023-09-30 05:10:01.441140+00:00",
+    "segmentation_source": "graphene://https://prod.flywire-daf.com/segmentation/1.0/flywire_public",
+    "synapse_table": "synapses_nt_v1",
+    "annotation_source": "mirror",
+    "annotation_version": {
+      "source": ".../flywire_annotations/.../Supplemental_file1_neuron_annotations.tsv",
+      "fetched_at": "2026-08-20T14:30:51.219608+00:00",
+      "sha256": "9a4f8b2f843196074431ebd7cd883536afa1be86c8a4ce90970441e8be81d1be",
+      "rows": 139248
+    }
+  },
+  "filters_applied": { "facets": { "type": "DNp01" }, "regex": false, "limit": 50 }
+}
+```
+
+One giant fiber per hemisphere, as expected. The response also says which annotation fields
+are missing for these two neurons, and pins the exact annotation file by hash.
+
+**"How many descending neurons are there?"** A search on `super_class: descending` with a small
+limit doesn't pretend the first page is the whole answer:
+
+```json
+{
+  "result": {
+    "root_ids": ["720575940624402173"],
+    "total_matched": 1303,
+    "returned": 1,
+    "annotation_coverage_gaps_in_selection": { "hemibrain_type": 875, "top_nt": 13, "status": 1284 }
+  },
+  "notes": ["Returned the first 1 of 1303 root IDs (sorted by mirror order); use export_table for the full set."]
+}
+```
 
 ## Tools, resources and prompts
 
