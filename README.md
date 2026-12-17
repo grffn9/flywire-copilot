@@ -1,177 +1,166 @@
 # flywire-copilot
 
-**Ask an AI assistant questions about the fly connectome.**
+[![CI](https://github.com/grffn9/flywire-copilot/actions/workflows/ci.yml/badge.svg)](https://github.com/grffn9/flywire-copilot/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)
 
-This is an [MCP](https://modelcontextprotocol.io) server: it plugs *Drosophila* connectome data from FlyWire's FAFB and BANC into an AI assistant.
+An [MCP](https://modelcontextprotocol.io) server that lets an AI assistant (Claude Desktop,
+Cursor or any MCP client) answer questions about the *Drosophila* connectome. It reads
+FlyWire's FAFB and BANC data through [CAVE](https://github.com/CAVEconnectome/CAVEclient), and
+every answer says which data versions, filters and data source it came from, so results can be
+cited and checked.
 
----
+## What you can ask
 
-## Contents
+- "What are the main inputs to all Mi1 neurons?" (population partner roll-up)
+- "What is DNp01, and what does it connect to?" (term lookup, then a neuron summary)
+- "Find the descending neurons on the left side." (search by cell type, class, hemisphere)
+- "Is there a path from T4 to any descending neuron within three synapses?" (paths, traversal)
+- "What neurotransmitter does this neuron use?" (predicted neurotransmitters)
+- "Is this root ID still current?" (ID and version resolution, FAFB and BANC)
+- "Give me a Neuroglancer link and a CSV of these neurons."
 
-- [Functionality](#functionality)
-- [Install](#install)
-- [Faster Population Questions](#faster-population-questions)
-- [Reading Answers](#reading-answers)
-- [Developers](#developers)
-- [Status](#status)
+Connectivity and annotation questions are answered from FAFB. In this release BANC answers
+identifier and version questions only.
 
----
+## What it does to keep answers honest
 
-## Functionality
+- **Read-only.** No tool can write to the connectome.
+- **Versioned.** Every response carries the materialization, segmentation, synapse table and
+  annotation versions used. The `reproducibility_report` prompt turns them into a citable summary.
+- **Explicit filters.** Autapses, background ID 0 and synapses with cleft score at or below 50
+  are dropped by default, and the response reports how many synapses and partners each filter
+  removed.
+- **No silent truncation.** Truncated results are reported as such, and empty results come back
+  with the query, the filters and concrete alternatives to try.
+- **Named sources.** Partner counts come from either the live synapse table or a local copy of
+  the Codex connections export. The two don't reconcile by any threshold, so each answer names
+  its source.
+- **Cost guards.** Large population queries are chunked and run sequentially to stay under the
+  materialization engine's row cap; above 1,000 seed neurons the assistant must acknowledge the
+  cost first, and multi-hop traversal is capped (2 hops by default, 4 at most).
+- **Safe IDs.** 18-digit root IDs travel as decimal strings, since JSON numbers would silently
+  round them.
 
-What it can do:
+## Tools, resources and prompts
 
-| Tool / Resource / Prompt | What it does |
-|---|---|
+| Name | What it does |
+| --- | --- |
 | **Tools** | |
-| `get_annotations` | Look up cell types and other annotations for a specific neuron. |
-| `get_partners` | Find the input (upstream) and output (downstream) connected partners of a population. |
-| `compare_datasets` | Compare neuron counts or properties between different connectome datasets. |
-| `resolve_entity` | Look up biological terminology, abbreviations, or group names. |
-| `find_neurons` | Search the dataset for neurons matching criteria like cell type or hemisphere. |
-| `export_table` | Save queried data or lists as a CSV/spreadsheet file. |
-| `resolve_ids` | Check if a neuron ID is up-to-date and find its latest valid version. |
-| `make_neuroglancer_link` | Create a 3D visualization link for selected neurons. |
-| `get_neurotransmitters` | Get the predicted neurotransmitters for specific neurons. |
-| `get_neuron_summary` | Get a quick overview of a neuron's identity and basic connectivity. |
-| `traverse_connectivity` | Walk multiple synaptic steps downstream or upstream from seed neurons. |
-| `find_paths` | Discover direct or multi-step paths connecting one population to another. |
-| `get_subgraph` | Extract the connectivity matrix within a specific population of neurons. |
+| `resolve_entity` | Looks up cell type names, abbreviations and group names. |
+| `find_neurons` | Searches for neurons by cell type, class, hemisphere and other fields. |
+| `get_neuron_summary` | Identity, annotations and in/out degree for a neuron. |
+| `get_annotations` | Cell type and other annotations for specific neurons. |
+| `get_partners` | Upstream or downstream partners of a neuron or a whole population, optionally grouped by cell type. |
+| `traverse_connectivity` | Walks several synaptic steps up- or downstream from seed neurons. |
+| `find_paths` | Direct or multi-step paths from one population to another. |
+| `get_subgraph` | Connectivity matrix within a set of neurons. |
+| `get_neurotransmitters` | Predicted neurotransmitters for specific neurons. |
+| `compare_datasets` | Compares counts or properties between datasets. |
+| `resolve_ids` | Checks whether root IDs are current and finds their latest versions. |
+| `make_neuroglancer_link` | Builds a 3D view link for selected neurons. |
+| `export_table` | Saves a result as CSV. |
 | **Resources** | |
-| `cave://connections` | Status of the local high-speed connections mirror. |
-| `cave://datasets` | Lists available datasets and which tools work with them. |
-| `cave://field-map` | Translates database column names to common biological terminology. |
-| `cave://filter-defaults` | Explains the default filters used to ensure result quality. |
-| `cave://{dataset}/tables` | Lists available annotation tables and their structures. |
-| `cave://{dataset}/versions` | Shows the current materialization/database version timestamps. |
+| `cave://datasets` | Available datasets and which tools work with each. |
+| `cave://connections` | Status of the local connections mirror. |
+| `cave://field-map` | Maps database column names to biological terms. |
+| `cave://filter-defaults` | The default quality filters and why. |
+| `cave://{dataset}/tables` | Annotation tables and their columns. |
+| `cave://{dataset}/versions` | Current materialization and data version timestamps. |
 | **Prompts** | |
-| `reproducibility_report` | Asks the assistant to generate a summary of data versions for citing results. |
-| `clarify_scope` | Asks the assistant to help clarify an ambiguous biological population request. |
+| `reproducibility_report` | Summarizes the data versions behind an answer, for citing. |
+| `clarify_scope` | Helps pin down an ambiguous population before running heavy queries. |
 
-**Note:** Connectivity and annotation questions are answered from FAFB; BANC answers identifier and version questions only in this release.
+## Install
 
----
+Needs Python 3.11 or newer and a FlyWire account.
 
-## Installation
-
-The server is written in Python. You'll need **Python 3.11 or newer** installed on your machine.
-
-### 1. Download and Install
-
-Open your terminal or command prompt and run the following commands to download the code and install it into an isolated virtual environment:
-
-**Windows (PowerShell):**
 ```bash
 git clone https://github.com/grffn9/flywire-copilot.git
-cd flywire-cave-mcp
+cd flywire-copilot
 python -m venv .venv
-.venv\Scripts\Activate.ps1
+source .venv/bin/activate        # Windows PowerShell: .venv\Scripts\Activate.ps1
 pip install -e .
 ```
 
-**macOS / Linux:**
-```bash
-git clone https://github.com/grffn9/flywire-copilot.git
-cd flywire-cave-mcp
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -e .
-```
+Save your CAVE token. Get it from [codex.flywire.ai/auth_token](https://codex.flywire.ai/auth_token),
+then run:
 
-*(Note: If you downloaded a zip of this repository instead of using git, just navigate to the extracted folder and skip the `git clone` line).*
-
-### 2. Set Up Your CAVE Access Token
-
-To query FlyWire data, the server needs your CAVE access token.
-1. Go to **[Codex Auth Token](https://codex.flywire.ai/auth_token)** and log in.
-2. Generate and copy your token.
-3. Save it to your computer by running:
 ```bash
 python -c "from caveclient import CAVEclient; CAVEclient().auth.save_token(token='PASTE-YOUR-TOKEN-HERE')"
 ```
 
-### 3. Check Your Setup
+Check the setup. This tests your Python version and CAVE connection and runs a small query:
 
-Run the following command to make sure everything is working:
 ```bash
 cave-mcp-check
 ```
-This tests your Python version, CAVE connection, and runs a quick test query.
 
-### 4. Connect to Your AI Assistant
+### Connect it to your assistant
 
-To use the tools, you need to tell your MCP-compatible AI assistant (like Claude Desktop, Cursor, or others) where to find this server. 
-
-First, get the exact location of the installed server:
-```bash
-# Windows
-where cave-mcp
-
-# macOS / Linux
-which cave-mcp
-```
-
-Next, add the server to your assistant's configuration file (refer to your specific assistant's documentation for where its `mcp.json` or config file is located). Add a configuration similar to this:
+Find the installed command with `which cave-mcp` (macOS/Linux) or `where cave-mcp` (Windows) and
+add it to your client's MCP config:
 
 ```json
 {
   "mcpServers": {
     "flywire-cave": {
-      "command": "/PASTE/THE/PATH/YOU/COPIED/HERE",
+      "command": "/path/to/.venv/bin/cave-mcp",
       "args": ["--transport", "stdio"]
     }
   }
 }
 ```
-Restart your AI assistant. You can test the connection by asking it, *"What connectome tools do you have available?"*
 
----
+Restart the assistant and ask it "What connectome tools do you have available?" to confirm.
 
-## Speeding Up Large Queries
+### Faster population questions (optional)
 
-Asking questions about entire cell types (e.g., *"What are the main inputs to all Mi1 neurons?"*) requires checking thousands of connections. Asking CAVE directly can take several minutes, which may cause your AI assistant to time out. 
+Questions about whole cell types, such as the inputs to all Mi1 neurons, touch thousands of
+neurons and can take minutes against live CAVE, long enough for some assistants to time out. A
+local copy of the Codex **Connections (Unfiltered)** export answers them in under a second:
 
-To answer these questions in under a second, you can download a local copy of the **Connections (Unfiltered)** data export. 
+1. Download it from the [Codex downloads page](https://codex.flywire.ai/api/download)
+   (about 280 MB; about 160 MB on disk once loaded).
+2. Run `cave-mcp-connections` and follow the prompts, then restart the server.
 
-1. Download the export from the **[Codex Data Downloads page](https://codex.flywire.ai/api/download)**.
-2. Load it into the server by running:
-```bash
-cave-mcp-connections
-```
-Follow the interactive prompts to complete the setup, then restart your server. 
+The server uses the local copy when it can and falls back to live CAVE when a question needs
+synapse-level data. Each answer says which one it used.
 
-**How it works:** The server will automatically use this fast local data when possible. If your query requires live synaptic data that isn't in the snapshot, it will smoothly fall back to querying CAVE directly. The server always tells you (and the AI assistant) which data source was used for every answer.
+### Hosting for others
 
----
-
-## Understanding the Results
-
-When the AI assistant answers your biology questions, the server provides it with rich context to ensure scientific accuracy and reproducibility. You can ask the assistant to *"give me the reproducible details"* and it will share:
-
-- **Versions used:** The exact data versions (materialization, segmentation, synapse table, and annotation releases) so you can safely cite the results.
-- **Filters applied:** Any thresholds (like minimum synapse counts) applied to the data.
-- **Excluded data:** How many synapses or connections were filtered out.
-- **Data completeness:** Whether the results are complete, truncated due to size, or empty.
-- **Important notes:** Any caveats you should know about how to interpret the results.
-
----
-
-## For Developers
-
-To install developer tools (like testing and linting frameworks):
-```bash
-pip install -e ".[dev]"
-```
-
-Run the offline test suite (which uses a fake CAVE backend):
-```bash
-pytest
-```
-
-**Hosting Remotely:** If you want to host this server for others over the web instead of running it locally, you can serve it via HTTP:
 ```bash
 cave-mcp --transport http --host 0.0.0.0 --port 8443 \
          --ssl-certfile cert.pem --ssl-keyfile key.pem \
          --allowed-host cave-mcp.your-domain.edu:8443
 ```
-*Note: DNS-rebinding protection is built-in. `--allowed-host` is required.*
+
+DNS rebinding protection is on, so `--allowed-host` is required.
+
+## Develop
+
+```bash
+pip install -e ".[dev]"
+pytest          # offline suite against a fake CAVE backend, no token needed
+ruff check .
+mypy
+```
+
+CI runs lint, type checks and the tests on Ubuntu and Windows with Python 3.11 and 3.12, plus a
+coverage job that requires 85%. Checks against live FlyWire data are in
+`scripts/live_tests.py`; they need a CAVE token and are run by hand.
+
+```
+src/cave_mcp/
+  tools/        MCP tools (partners, traversal, entities, IDs, neurotransmitters, export, links)
+  resources/    cave:// resources
+  prompts/      reproducibility and scope prompts
+  services/     CAVE backend, annotation and connections mirrors, guards, traversal engine
+  transports/   stdio and HTTP
+tests/          offline test suite
+scripts/        live checks against FlyWire
+```
+
+## License
+
+MIT. See [LICENSE](LICENSE).
