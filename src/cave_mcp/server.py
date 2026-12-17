@@ -14,7 +14,7 @@ from cave_mcp.services.traversal_core import TraversalEngine
 from cave_mcp.services.versions import VersionService
 
 _INSTRUCTIONS = """Read-only MCP server over the CAVE connectome ecosystem
-(FlyWire FAFB and siblings), built by the Princeton FlyWire group.
+(FlyWire FAFB and siblings), built during an internship with the Princeton FlyWire group.
 
 Ground rules the tools enforce and you should lean on:
 - Root IDs cross the wire as DECIMAL STRINGS, never JSON numbers (18-digit IDs
