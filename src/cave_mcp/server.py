@@ -21,10 +21,11 @@ Ground rules the tools enforce and you should lean on:
   exceed float64 safe integers and get silently corrupted otherwise).
 - `dataset` is an explicit parameter on every dataset-scoped call; there is no
   session dataset state.
-- Every response carries a `versions` block (materialization, segmentation,
-  synapse table, annotation version) - quote it when presenting citable results.
-- Empty results are never bare: they include the query, the filters, and
-  concrete alternatives. Truncation is an error, not a warning.
+- Every successful answer about one dataset carries a `versions` block
+  (materialization, segmentation, synapse table, annotation version) - quote it when
+  presenting citable results. compare_datasets puts one inside each dataset's entry.
+- An answer cut to a display limit has status "ok_truncated" or a note saying so. A
+  query that hits the synapse row cap is an error, never a partial answer.
 - No tool can write to the connectome. Data that does not exist is reported as
   such - do not invent calls to cover gaps.
 - Do not describe connectivity the counts do not show. A grouped roll-up

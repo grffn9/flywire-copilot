@@ -30,7 +30,7 @@ def check_python() -> str:
         raise Failure(
             f"Python {v.major}.{v.minor} is too old (3.11 or newer is required).",
             "Install Python 3.12 from https://www.python.org/downloads/ and "
-            "recreate the environment (see README, step 2).",
+            "recreate the environment (see Install in the README).",
         )
     return f"Python {v.major}.{v.minor}.{v.micro}"
 
@@ -42,7 +42,7 @@ def check_package() -> str:
         raise Failure(
             f"The cave_mcp package is not installed in this Python ({exc}).",
             'Run:  pip install -e ".[dev]"  from inside the flywire-cave-mcp '
-            "folder, with your environment activated (README, step 2).",
+            "folder, with your environment activated (see Install in the README).",
         ) from exc
     return f"flywire-cave-mcp {cave_mcp.__version__} installed"
 
@@ -51,7 +51,7 @@ def check_token() -> str:
     if not SECRETS_FILE.exists():
         raise Failure(
             f"No CAVE token found at {SECRETS_FILE}.",
-            f"Get one at {TOKEN_PAGE}, then save it (README, step 3).",
+            f"Get one at {TOKEN_PAGE}, then save it (see Install in the README).",
         )
     try:
         keys = json.loads(SECRETS_FILE.read_text(encoding="utf-8"))

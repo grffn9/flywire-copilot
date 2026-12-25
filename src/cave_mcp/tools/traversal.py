@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 import networkx as nx
 import pandas as pd
 
-from cave_mcp.errors import InputError, tool_guard
+from cave_mcp.errors import InputError, RefusalError, tool_guard
 from cave_mcp.models import defaulted, empty_response, ok_response
 from cave_mcp.services.backend import to_thread
 from cave_mcp.services.identifiers import format_root_ids, parse_root_ids
@@ -273,6 +273,18 @@ def register(mcp: FastMCP, app: AppContext) -> None:
                 "max_paths": max_p,
                 "defaulted": defaulted(min_synapses=min_synapses is None),
             }
+            if not out["paths"] and out["stopped"]:
+                # The search gave up, so "no path" would be a false negative.
+                raise RefusalError(
+                    f"The path search stopped after {out['hops_used']} hop(s), before it "
+                    "finished: the next set of neurons to expand is over the server's limit. "
+                    "This does NOT mean there is no path.",
+                    suggestions=[
+                        "Use smaller source or target populations.",
+                        f"Raise min_synapses (currently {min_syn}) to shrink each hop.",
+                    ],
+                    details={"stopped": out["stopped"], "hops_used": out["hops_used"], **filters},
+                )
             if not out["paths"]:
                 return empty_response(
                     dataset=key,
@@ -305,6 +317,15 @@ def register(mcp: FastMCP, app: AppContext) -> None:
                 versions=stamp.as_dict(),
                 result=out,
                 filters_applied=filters,
+                notes=(
+                    [
+                        f"Showing {len(out['paths'])} paths, but the searches met at "
+                        f"{out['meet_count']} neurons, so more paths exist. Raise max_paths "
+                        f"(currently {max_p}) to see more."
+                    ]
+                    if out["meet_count"] > len(out["paths"])
+                    else []
+                ),
             )
 
         return await to_thread(work)

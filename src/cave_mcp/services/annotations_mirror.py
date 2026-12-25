@@ -188,6 +188,12 @@ def json_scalar(value: Any) -> Any:
     return value.item() if hasattr(value, "item") else value
 
 
+def is_id_column(column: object) -> bool:
+    """Root and supervoxel IDs don't fit in a float64, so they leave the server as strings."""
+    name = str(column)
+    return "root_id" in name or "supervoxel_id" in name
+
+
 def split_annotations(row: pd.Series, columns: Iterable[str]) -> tuple[dict[str, Any], list[str]]:
     """Separates populated annotation values from null fields, tracking missing data explicitly."""
     annotations: dict[str, Any] = {}
@@ -199,7 +205,7 @@ def split_annotations(row: pd.Series, columns: Iterable[str]) -> tuple[dict[str,
         if pd.isna(value):
             gaps.append(str(col))
         else:
-            annotations[str(col)] = json_scalar(value)
+            annotations[str(col)] = str(value) if is_id_column(col) else json_scalar(value)
     return annotations, gaps
 
 

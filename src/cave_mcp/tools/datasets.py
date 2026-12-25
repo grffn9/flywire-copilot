@@ -11,6 +11,7 @@ from cave_mcp.errors import CaveMcpError, InputError, tool_guard
 from cave_mcp.models import ok_response
 from cave_mcp.services.backend import to_thread
 from cave_mcp.services.crosswalk import load_field_map, map_query
+from cave_mcp.services.nt_vocab import canonical_nt_value
 
 if TYPE_CHECKING:
     from mcp.server.fastmcp import FastMCP
@@ -62,7 +63,7 @@ def register(mcp: FastMCP, app: AppContext) -> None:
                     if cfg.annotation_source == "mirror":
                         stamp = app.stamp(key, cfg)
                         entry["versions"] = stamp.as_dict()
-                        count, unbacked = _count_matches(app, key, cfg, mapped)
+                        count, unbacked, unmatched = _count_matches(app, key, cfg, mapped)
                         entry["matched_count"] = count
                         entry["status"] = "ok" if count is not None else "unavailable"
                         if unbacked:
@@ -72,6 +73,11 @@ def register(mcp: FastMCP, app: AppContext) -> None:
                                 f"Fields with no column in this dataset's annotation "
                                 f"source: {unbacked}. A count would be a false zero, so "
                                 "none is reported."
+                            )
+                        elif unmatched:
+                            entry["warning"] = (
+                                f"No neuron in this dataset has {unmatched}, so the zero may "
+                                "only mean a misspelled value. Check it with resolve_entity."
                             )
                     else:
                         entry["status"] = "unavailable"
@@ -137,13 +143,19 @@ def _reject_duplicate_datasets(app: AppContext, datasets: list[str]) -> None:
 
 def _count_matches(
     app: AppContext, key: str, cfg: DatasetConfig, mapped: dict[str, str]
-) -> tuple[int | None, list[str]]:
-    """Counts matching neurons, avoiding false zeros when fields are not backed by columns in the dataset."""
+) -> tuple[int | None, list[str], dict[str, str]]:
+    """(count, fields with no column, values no neuron has). The count is None when a field has
+    no column, so that never reads as a real zero."""
     df = app.require_mirror(key, cfg).df
     unbacked = [f for f in mapped if f not in df.columns]
     if unbacked:
-        return None, unbacked
+        return None, unbacked, {}
     mask = pd.Series(True, index=df.index)
+    unmatched: dict[str, str] = {}
     for field, value in mapped.items():
-        mask &= (df[field].astype("string").str.lower() == value.lower()).fillna(False)
-    return int(mask.sum()), []
+        wanted = canonical_nt_value(value) if field == "top_nt" else value
+        matches = (df[field].astype("string").str.lower() == wanted.lower()).fillna(False)
+        if not matches.any():
+            unmatched[field] = value
+        mask &= matches
+    return int(mask.sum()), [], unmatched

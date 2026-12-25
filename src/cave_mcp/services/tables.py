@@ -11,7 +11,7 @@ import pandas as pd
 
 from cave_mcp.config import Settings
 from cave_mcp.errors import InputError
-from cave_mcp.services.annotations_mirror import json_scalar
+from cave_mcp.services.annotations_mirror import is_id_column, json_scalar
 
 FORMATS = ("csv", "parquet")
 
@@ -32,7 +32,7 @@ def write_table(settings: Settings, df: pd.DataFrame, *, kind: str, format: str)
     check_format(format)
     df = df.copy()
     for col in df.columns:
-        if "root_id" in str(col):
+        if is_id_column(col):
             df[col] = df[col].astype("string")
     settings.export_dir.mkdir(parents=True, exist_ok=True)
     ts = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
@@ -59,7 +59,7 @@ def column_profile(df: pd.DataFrame) -> dict[str, dict[str, Any]]:
         series = df[col]
         non_null = int(series.notna().sum())
         entry: dict[str, Any] = {"non_null": non_null, "null": int(len(series) - non_null)}
-        if non_null and "root_id" not in str(col) and pd.api.types.is_numeric_dtype(series):
+        if non_null and not is_id_column(col) and pd.api.types.is_numeric_dtype(series):
             entry["min"] = json_scalar(series.min())
             entry["max"] = json_scalar(series.max())
         profile[str(col)] = entry
@@ -76,7 +76,7 @@ def frame_to_records(df: pd.DataFrame, limit: int | None = None) -> list[dict[st
     slice_ = df if limit is None else df.head(limit)
     slice_ = slice_.copy()
     for col in slice_.columns:
-        if "root_id" in str(col):
+        if is_id_column(col):
             slice_[col] = slice_[col].astype("string")
     return json.loads(slice_.to_json(orient="records"))
 

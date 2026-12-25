@@ -9,7 +9,7 @@ import pandas as pd
 from cave_mcp.errors import InputError, UpstreamError, tool_guard
 from cave_mcp.models import empty_response, ok_response
 from cave_mcp.services.backend import to_thread
-from cave_mcp.services.guards import PRE_COLUMN
+from cave_mcp.services.guards import POST_COLUMN, PRE_COLUMN
 from cave_mcp.services.identifiers import parse_root_ids
 from cave_mcp.services.nt_vocab import NT_COLUMNS
 
@@ -137,8 +137,21 @@ def register(mcp: FastMCP, app: AppContext) -> None:
                 keep = syn["cleft_score"] > thr
                 excluded["synapses_cleft_score_low"] = int((~keep).sum())
                 syn = syn[keep]
+            if PRE_COLUMN in syn.columns and POST_COLUMN in syn.columns:
+                autapse = syn[PRE_COLUMN] == syn[POST_COLUMN]
+                excluded["synapses_autapse"] = int(autapse.sum())
+                syn = syn[~autapse]
+                background = syn[POST_COLUMN] == 0
+                excluded["synapses_background_id_0"] = int(background.sum())
+                syn = syn[~background]
 
-            filters = {"cleft_score_threshold": thr, "rule": rule, "rule_statement": _RULES[rule]}
+            filters = {
+                "cleft_score_threshold": thr,
+                "autapses_removed": True,
+                "background_id_0_removed": True,
+                "rule": rule,
+                "rule_statement": _RULES[rule],
+            }
             # Process the dataframe in a single pass grouped by presynaptic ID to avoid quadratic
             # scaling. We convert the groupby key to a string before casting to int to handle
             # heterogeneous types.
@@ -154,7 +167,7 @@ def register(mcp: FastMCP, app: AppContext) -> None:
                 return empty_response(
                     dataset=key,
                     versions=stamp.as_dict(),
-                    message="None of the neurons had output synapses above the cleft threshold.",
+                    message="None of the neurons had output synapses left after the default filters.",
                     query_echo={"root_ids": root_ids, "dataset": dataset, "rule": rule},
                     suggestions=[
                         "Check the IDs with resolve_ids (stale roots have no synapses).",
