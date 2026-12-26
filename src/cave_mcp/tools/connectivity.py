@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 
-from cave_mcp.errors import InputError, RefusalError, tool_guard
+from cave_mcp.errors import CaveMcpError, InputError, RefusalError, tool_guard
 from cave_mcp.models import defaulted, empty_response, ok_response
 from cave_mcp.services.annotations_mirror import json_scalar
 from cave_mcp.services.backend import to_thread
@@ -183,7 +183,23 @@ def register(mcp: FastMCP, app: AppContext) -> None:
             else:
                 # The cost guard is a CAVE-path guard: it bounds the number of
                 # synapse queries a call will issue, and the mirror issues none.
-                _cost_guard(app, seeds, d, acknowledge_cost, dataset, root_ids, selection)
+                _cost_guard(
+                    app,
+                    seeds,
+                    d,
+                    acknowledge_cost,
+                    dataset,
+                    root_ids,
+                    selection,
+                    {
+                        "group_by": group_by,
+                        "min_synapses": min_synapses,
+                        "neuropil": neuropil,
+                        "nt": nt,
+                        "proofread_only": proofread_only or None,
+                        "source": _SOURCE_CAVE,
+                    },
+                )
                 passes = app.engine.partner_edges(
                     cfg,
                     stamp.materialization_version,
@@ -387,6 +403,11 @@ def _resolve_source(
         nt_column=nt_col,
         cleft_threshold_overridden=app.cleft_threshold_overridden(),
     )
+    if blocker is None and requested == _SOURCE_AUTO:
+        try:
+            _ = app.connections.edges  # an unreadable cache must not fail a query CAVE can answer
+        except CaveMcpError as exc:
+            blocker = f"the connections cache could not be read ({exc.message})"
     if blocker is None:
         return _SOURCE_CONNECTIONS, None
     if requested == _SOURCE_CONNECTIONS:
@@ -485,6 +506,7 @@ def _cost_guard(
     dataset: str,
     root_ids: list[str] | None,
     selection: dict[str, Any],
+    other_args: dict[str, Any],
 ) -> None:
     """A whole cell type is one call, but not a free one: past the threshold the
     projected query count is stated and has to be acknowledged (the same contract
@@ -531,6 +553,7 @@ def _cost_guard(
                         "dataset": dataset,
                         **_seed_args(root_ids, selection),
                         "direction": direction,
+                        **{k: v for k, v in other_args.items() if v is not None},
                         "acknowledge_cost": True,
                     },
                 },
@@ -562,6 +585,12 @@ def _seed_args(root_ids: list[str] | None, selection: dict[str, Any]) -> dict[st
     if root_ids:
         return {"root_ids": root_ids}
     return {"facets": selection.get("facets", {}), "regex": selection.get("regex", False)}
+
+
+def _filter_args(filters: dict[str, Any]) -> dict[str, Any]:
+    """The filters and source a follow-up call must repeat to ask the same question."""
+    names = ("neuropil", "nt", "proofread_only", "source")
+    return {name: filters[name] for name in names if filters[name]}
 
 
 # --- synapse-row filters (applied per chunk, inside the engine) --------------
@@ -804,6 +833,7 @@ def _grouped_response(
                         "direction": direction,
                         "group_by": group_by_public,
                         "min_synapses": min_syn,
+                        **_filter_args(filters),
                         "export": True,
                         "acknowledge_cost": True,
                     },
@@ -894,6 +924,7 @@ def _partner_response(
                         **_seed_args(root_ids, selection),
                         "direction": direction,
                         "min_synapses": min_syn,
+                        **_filter_args(filters),
                         "export": True,
                     },
                 },

@@ -21,7 +21,7 @@ async def test_nt_rule_always_stated(server) -> None:
     neuron = out["result"]["neurons"][0]
     assert neuron["top_nt"] == "ach"
     assert neuron["majority_fraction"] == 1.0
-    assert neuron["n_synapses_used"] == 18  # verify dropped synapses count
+    assert neuron["n_synapses_used"] == 15  # autapses and background ID 0 are dropped
 
 
 @pytest.mark.anyio

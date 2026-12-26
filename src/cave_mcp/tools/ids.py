@@ -47,8 +47,9 @@ def register(mcp: FastMCP, app: AppContext) -> None:
         the suggested current ID(s). `points`: "x,y,z" strings resolved to root
         IDs (stated heuristic). `names`: resolved through the hemibrain-type ->
         cell-type -> morphology-label fallback, reporting which tier matched.
-        This check also runs implicitly inside every other tool; call it
-        directly when the question itself is about identity or versioning."""
+        Only this tool, get_neuron_summary and get_annotations check staleness;
+        call it before connectivity tools when an ID may be old, because they
+        report a stale ID as having no partners."""
         if not ids and not points and not names:
             raise InputError(
                 "Provide at least one of: ids, points, names.",

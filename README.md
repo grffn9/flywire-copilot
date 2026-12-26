@@ -7,7 +7,7 @@
 An [MCP](https://modelcontextprotocol.io) server that lets an AI assistant (Claude Desktop,
 Cursor or any MCP client) answer questions about the *Drosophila* connectome. It reads
 FlyWire's FAFB and BANC data through [CAVE](https://github.com/CAVEconnectome/CAVEclient), and
-every answer says which data versions, filters and data source it came from, so results can be
+answers say which data versions, filters and data source they came from, so results can be
 cited and checked.
 
 Built by Griffin Munhall during a summer 2026 internship with the Princeton FlyWire group.
@@ -17,7 +17,7 @@ Built by Griffin Munhall during a summer 2026 internship with the Princeton FlyW
 - "What are the main inputs to all Mi1 neurons?" (population partner roll-up)
 - "What is DNp01, and what does it connect to?" (term lookup, then a neuron summary)
 - "Find the descending neurons on the left side." (search by cell type, class, hemisphere)
-- "Is there a path from T4 to any descending neuron within three synapses?" (paths, traversal)
+- "Is there a path from this neuron to DNp01 within three synapses?" (paths, traversal)
 - "What neurotransmitter does this neuron use?" (predicted neurotransmitters)
 - "Is this root ID still current?" (ID and version resolution, FAFB and BANC)
 - "Give me a Neuroglancer link and a CSV of these neurons."
@@ -28,26 +28,29 @@ identifier and version questions only.
 ## What it does to keep answers honest
 
 - **Read-only.** No tool can write to the connectome.
-- **Versioned.** Every response carries the materialization, segmentation, synapse table and
+- **Versioned.** Every successful answer about a dataset carries the materialization, segmentation, synapse table and
   annotation versions used. The `reproducibility_report` prompt turns them into a citable summary.
 - **Explicit filters.** Autapses, background ID 0 and synapses with cleft score at or below 50
-  are dropped by default, and the response reports how many synapses and partners each filter
-  removed.
-- **No silent truncation.** Truncated results are reported as such, and empty results come back
-  with the query, the filters and concrete alternatives to try.
+  are dropped by default, and connectivity answers report how many synapses and partners each
+  filter removed. The local connections export had its cleft cutoff applied before download, so
+  answers from it can't count those.
+- **No silent truncation.** Shortened results say so, a query that hits the synapse row cap is
+  an error, and a path search that runs out of budget says it didn't finish instead of "no path".
+  Empty searches come back with the query, the filters and alternatives to try.
 - **Named sources.** Partner counts come from either the live synapse table or a local copy of
   the Codex connections export. The two don't reconcile by any threshold, so each answer names
   its source.
-- **Cost guards.** Large population queries are chunked and run sequentially to stay under the
+- **Cost guards.** Large partner queries are chunked and run sequentially to stay under the
   materialization engine's row cap; above 1,000 seed neurons the assistant must acknowledge the
-  cost first, and multi-hop traversal is capped (2 hops by default, 4 at most).
-- **Safe IDs.** 18-digit root IDs travel as decimal strings, since JSON numbers would silently
+  cost first. Traversal stops at 2 hops unless acknowledged and 4 at most; path searches use 3
+  hops by default and 8 at most.
+- **Safe IDs.** 18-digit root and supervoxel IDs travel as decimal strings, since JSON numbers would silently
   round them.
 
 ## Example
 
-Two real responses from the server, recorded on 20 August 2026 against live CAVE (FlyWire's
-public FAFB release, materialization 783). Long ID lists and the annotation file URL are trimmed.
+Two responses recorded on 20 August 2026 against live CAVE (FlyWire's public FAFB release,
+materialization 783), trimmed for length.
 
 **"Find the giant fiber neurons (DNp01)."** The assistant calls
 `find_neurons {"dataset": "fafb", "type": "DNp01"}`:
@@ -93,10 +96,11 @@ limit doesn't pretend the first page is the whole answer:
     "total_matched": 1303,
     "returned": 1,
     "annotation_coverage_gaps_in_selection": { "hemibrain_type": 875, "top_nt": 13, "status": 1284 }
-  },
-  "notes": ["Returned the first 1 of 1303 root IDs (sorted by mirror order); use export_table for the full set."]
+  }
 }
 ```
+
+The current server also marks a response like this `ok_truncated` and says how to get the rest.
 
 ## Tools, resources and prompts
 
@@ -112,7 +116,7 @@ limit doesn't pretend the first page is the whole answer:
 | `find_paths` | Direct or multi-step paths from one population to another. |
 | `get_subgraph` | Connectivity matrix within a set of neurons. |
 | `get_neurotransmitters` | Predicted neurotransmitters for specific neurons. |
-| `compare_datasets` | Compares counts or properties between datasets. |
+| `compare_datasets` | Counts matching neurons in each dataset and lists the field mappings used. Only FAFB has annotations in this release, so other datasets come back as unavailable. |
 | `resolve_ids` | Checks whether root IDs are current and finds their latest versions. |
 | `make_neuroglancer_link` | Builds a 3D view link for selected neurons. |
 | `export_table` | Saves a result as CSV. |
@@ -174,14 +178,14 @@ Restart the assistant and ask it "What connectome tools do you have available?" 
 
 Questions about whole cell types, such as the inputs to all Mi1 neurons, touch thousands of
 neurons and can take minutes against live CAVE, long enough for some assistants to time out. A
-local copy of the Codex **Connections (Unfiltered)** export answers them in under a second:
+local copy of the Codex **Connections (Unfiltered)** export answers them without querying CAVE:
 
 1. Download it from the [Codex downloads page](https://codex.flywire.ai/api/download)
    (about 280 MB; about 160 MB on disk once loaded).
 2. Run `cave-mcp-connections` and follow the prompts, then restart the server.
 
-The server uses the local copy when it can and falls back to live CAVE when a question needs
-synapse-level data. Each answer says which one it used.
+The server uses the local copy when its version matches the query and falls back to live CAVE
+when it doesn't, or when the copy can't be read. Each answer says which one it used.
 
 ### Hosting for others
 
@@ -191,7 +195,12 @@ cave-mcp --transport http --host 0.0.0.0 --port 8443 \
          --allowed-host cave-mcp.your-domain.edu:8443
 ```
 
-DNS rebinding protection is on, so `--allowed-host` is required.
+DNS rebinding protection is on, so remote clients are refused unless their host is listed with
+`--allowed-host`.
+
+**The HTTP server has no login.** Anyone who can reach it can run queries with your CAVE token,
+write export files on your machine and create Neuroglancer links. Only run it on a private
+network or behind a proxy that checks who is calling.
 
 ## Develop
 

@@ -16,12 +16,25 @@ from cave_mcp.config import Settings
 from cave_mcp.errors import InputError, UpstreamError
 from cave_mcp.server import create_server
 from cave_mcp.services.annotations_mirror import AnnotationMirror
+from cave_mcp.services.connections_mirror import ConnectionsMirror
 from cave_mcp.services.guards import aggregate_edges, dedupe_synapses, empty_edges
 from cave_mcp.services.identifiers import classify_identifier, parse_point
 from cave_mcp.services.rollup import resolve_group_by
 from cave_mcp.services.traversal_core import HopFilterSpec, TraversalEngine
 from cave_mcp.tools.links import _layer_source
-from tests.conftest import A, B, C, D, E, FakeCaveBackend, _mirror_df, call, sid
+from tests.conftest import (
+    BASE,
+    A,
+    B,
+    C,
+    D,
+    E,
+    FakeCaveBackend,
+    _connections_df,
+    _mirror_df,
+    call,
+    sid,
+)
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "cave_mcp"
 
@@ -224,7 +237,7 @@ def test_unbacked_fields_report_none_rather_than_zero(mirror) -> None:
             return self._mirror
 
     cfg = DatasetConfig(datastack="flywire_fafb_public", annotation_source="mirror")
-    count, unbacked = _count_matches(
+    count, unbacked, _ = _count_matches(
         FakeApp(mirror), "flywire_fafb_public", cfg, {"no_such_column": "x"}
     )
     assert count is None
@@ -418,7 +431,7 @@ async def test_nt_aggregation_ignores_unpredicted_synapses(settings) -> None:
     assert neuron["synapses_without_nt_prediction"] == 1
     # verify correct denominator
     assert neuron["majority_fraction"] == 1.0
-    assert neuron["n_synapses_used"] == 17
+    assert neuron["n_synapses_used"] == 14
 
 
 @pytest.mark.anyio
@@ -1080,3 +1093,137 @@ def test_intact_annotation_cache_is_not_refetched(
     mirror = AnnotationMirror(Settings(cache_dir=cache))
     assert len(mirror.df) == 1
     assert mirror.version()["source"] == "test"
+
+
+# answers that used to look complete or correct when they weren't
+
+
+@pytest.mark.anyio
+async def test_a_path_search_over_budget_is_refused_not_reported_as_no_path(
+    tmp_path, fake_backend, mirror
+) -> None:
+    settings = Settings(
+        cache_dir=tmp_path / "cache", export_dir=tmp_path / "exports", max_frontier=2
+    )
+    server = create_server(settings, backend=fake_backend, mirror=mirror)
+    others = [sid(BASE + 500 + i) for i in range(6)]
+    out = await call(
+        server,
+        "find_paths",
+        {
+            "dataset": "fafb",
+            "source_ids": [sid(A), *others[:3]],
+            "target_ids": [sid(B), *others[3:]],
+        },
+    )
+    assert out["status"] == "error"  # A -> B exists, but the search never got to look
+    assert out["error"]["kind"] == "refused"
+    assert "does NOT mean there is no path" in out["error"]["message"]
+    assert out["error"]["details"]["stopped"]["reason"] == "frontier_over_budget"
+
+
+@pytest.mark.anyio
+async def test_find_paths_says_when_more_paths_exist(settings, mirror) -> None:
+    backend = FakeCaveBackend()
+    edges = [e for i in range(4) for e in ((A, BASE + 200 + i), (BASE + 200 + i, B))]
+    backend.syn = pd.DataFrame(
+        [
+            {"id": n, "pre_pt_root_id": pre, "post_pt_root_id": post, "cleft_score": 100}
+            for n, (pre, post) in enumerate(e for e in edges for _ in range(6))
+        ]
+    )
+    server = create_server(settings, backend=backend, mirror=mirror)
+    query = {"dataset": "fafb", "source_ids": [sid(A)], "target_ids": [sid(B)]}
+    short = await call(server, "find_paths", {**query, "max_paths": 2})
+    assert len(short["result"]["paths"]) == 2
+    assert any("more paths exist" in note for note in short["notes"])
+    full = await call(server, "find_paths", {**query, "max_paths": 4})
+    assert len(full["result"]["paths"]) == 4
+    assert not full.get("notes")
+
+
+@pytest.mark.anyio
+async def test_supervoxel_ids_cross_the_wire_as_strings(settings, fake_backend) -> None:
+    supervoxel = 78112261444987077  # float64 would change the last digit
+
+    def frame() -> pd.DataFrame:
+        return _mirror_df().assign(supervoxel_id=supervoxel)
+
+    mirror = AnnotationMirror(settings, loader=frame, version_info={"source": "test"})
+    server = create_server(settings, backend=fake_backend, mirror=mirror)
+    out = await call(server, "get_annotations", {"identifier": sid(A), "dataset": "fafb"})
+    assert out["result"]["annotations"]["supervoxel_id"] == str(supervoxel)
+    out = await call(server, "export_table", {"root_ids": [sid(A)], "dataset": "fafb"})
+    assert out["result"]["data"][0]["supervoxel_id"] == str(supervoxel)
+    assert "min" not in out["result"]["column_profile"]["supervoxel_id"]
+
+
+@pytest.mark.anyio
+async def test_neurotransmitter_calls_drop_autapses_and_background(server) -> None:
+    out = await call(server, "get_neurotransmitters", {"root_ids": [sid(A)], "dataset": "fafb"})
+    assert out["result"]["neurons"][0]["n_synapses_used"] == 15  # 12 to B and 3 to C
+    assert out["excluded"] == {
+        "synapses_cleft_score_low": 3,
+        "synapses_autapse": 2,
+        "synapses_background_id_0": 1,
+    }
+
+
+@pytest.mark.anyio
+async def test_compare_datasets_reads_short_nt_names_and_flags_unknown_values(server) -> None:
+    async def fafb(facets: dict[str, str]) -> dict:
+        args = {"facets": facets, "datasets": ["fafb", "banc"]}
+        out = await call(server, "compare_datasets", args)
+        return out["result"]["per_dataset"]["flywire_fafb_public"]
+
+    assert (await fafb({"top_nt": "ach"}))["matched_count"] == 2
+    misspelled = await fafb({"super_class": "descneding"})
+    assert "misspelled" in misspelled["warning"]
+    assert "warning" not in await fafb({"super_class": "descending"})
+
+
+@pytest.mark.anyio
+async def test_an_unreadable_connections_cache_falls_back_to_cave(
+    settings, fake_backend, mirror
+) -> None:
+    settings.cache_dir.mkdir(parents=True)
+    connections = ConnectionsMirror(settings)
+    connections.cache_path.write_text("not parquet", encoding="utf-8")
+    connections.cache_path.with_name("flywire_connections.meta.json").write_text(
+        json.dumps({"snapshot_version": 783, "columns": list(_connections_df().columns)}),
+        encoding="utf-8",
+    )
+    server = create_server(settings, backend=fake_backend, mirror=mirror, connections=connections)
+    query = {"root_ids": [sid(A)], "dataset": "fafb", "direction": "outgoing"}
+    out = await call(server, "get_partners", query)
+    assert out["status"] == "ok"
+    assert out["result"]["provenance"]["source"] == "cave"
+    assert any("could not be read" in note for note in out["notes"])
+    forced = await call(server, "get_partners", {**query, "source": "connections"})
+    assert forced["error"]["kind"] == "upstream_failure"
+
+
+@pytest.mark.anyio
+async def test_suggested_follow_up_calls_keep_every_filter(tmp_path, fake_backend, mirror) -> None:
+    settings = Settings(
+        cache_dir=tmp_path / "cache", export_dir=tmp_path / "exports", partner_cost_ack_seeds=1
+    )
+    server = create_server(settings, backend=fake_backend, mirror=mirror)
+    asked = {
+        "root_ids": [sid(A), sid(B), sid(D)],
+        "dataset": "fafb",
+        "direction": "outgoing",
+        "min_synapses": 1,
+        "nt": "ach",
+        "proofread_only": True,
+        "source": "cave",
+    }
+    refused = await call(server, "get_partners", {**asked, "neuropil": "GNG"})
+    again = refused["error"]["details"]["next_call"]["arguments"]
+    assert again == {**asked, "neuropil": "GNG", "acknowledge_cost": True}
+
+    cut = await call(server, "get_partners", {**asked, "acknowledge_cost": True, "limit": 1})
+    follow = cut["truncated"]["next_call"]["arguments"]
+    assert (follow["nt"], follow["proofread_only"], follow["source"]) == ("ach", True, "cave")
+    rows = (await call(server, "get_partners", {**follow, "acknowledge_cost": True}))["result"]
+    assert rows["rows"] == cut["truncated"]["total"]
